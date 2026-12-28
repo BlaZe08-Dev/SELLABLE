@@ -158,6 +158,15 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(202 if result is None else 200, result)
 
 
+def _budget(value: str) -> int:
+    """argparse type for --budget: whole rupees, optionally with ₹ and commas as in a CSV price."""
+    try:
+        return int(sources._parse_csv_price_inr(value.strip(), "--budget"))
+    except ValueError:
+        raise argparse.ArgumentTypeError(
+            f"--budget must be a whole amount in rupees such as 2000 or ₹2,000, got {value!r}") from None
+
+
 def main():
     parser = argparse.ArgumentParser(
         prog="sellable-merchant",
@@ -170,7 +179,7 @@ def main():
     parser.add_argument("source", choices=["csv", "shopify", "woo"], help="Catalog source to import.")
     parser.add_argument("location", help="CSV file path, Shopify shop domain, or WooCommerce site URL.")
     parser.add_argument("--data", type=Path, required=True, help="Directory for local merchant data.")
-    parser.add_argument("--budget", type=int, required=True, help="Mission budget in whole INR.")
+    parser.add_argument("--budget", type=_budget, required=True, help="Mission budget in whole INR.")
     parser.add_argument("--allow", action="append", required=True, help="Allowed catalog category (repeatable).")
     parser.add_argument("--forbid", action="append", default=[], help="Forbidden catalog category (repeatable).")
     parser.add_argument("--hours", type=int, default=24, help="Initial mission lifetime in hours (default: %(default)s).")

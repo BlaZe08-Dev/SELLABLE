@@ -1077,6 +1077,24 @@ def test_cli_mission_new_refuses_unusable_missions(tmp_path, args, message):
     assert not (tmp_path / "audit.jsonl").exists()
 
 
+@pytest.mark.parametrize("budget, paise", [
+    ("₹2,000", 200_000), ("2,000", 200_000), ("1,00,000", 10_000_000),
+])
+def test_cli_mission_new_accepts_rupee_formatted_budget(tmp_path, budget, paise):
+    r = cli(tmp_path, "mission", "new", "--budget", budget, "--category", "books")
+    assert r.returncode == 0, r.stderr
+    assert json.loads(r.stdout)["budget_paise"] == paise
+
+
+@pytest.mark.parametrize("budget", ["2,00", "0,500", "1,2", "₹-500", "abc"])
+def test_cli_mission_new_refuses_malformed_budget(tmp_path, budget):
+    r = cli(tmp_path, "mission", "new", "--budget", budget, "--category", "books")
+    assert r.returncode == 2 and "Traceback" not in r.stderr
+    assert "--budget must be an amount in rupees such as 2000 or" in r.stderr
+    assert not (tmp_path / "missions.json").exists()
+    assert not (tmp_path / "audit.jsonl").exists()
+
+
 def test_cli_mission_new_accepts_subhour_lifetime_of_at_least_one_second(tmp_path):
     before = time.time()
     r = cli(tmp_path, "mission", "new", "--budget", "100", "--category", "books", "--hours", "0.001")

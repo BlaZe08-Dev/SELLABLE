@@ -12,13 +12,13 @@ CATALOG = (
 )
 
 
-def run_main(monkeypatch, capsys, tmp_path, *argv, port=0):
+def run_main(monkeypatch, capsys, tmp_path, *argv, port=0, budget="1000"):
     monkeypatch.setenv("SELLABLE_AGENT_TOKEN", "a" * 32)
     monkeypatch.setenv("SELLABLE_REVIEW_TOKEN", "b" * 32)
     monkeypatch.setattr(
         "sys.argv",
         ["sellable-merchant", *argv, "--data", str(tmp_path / "data"),
-         "--budget", "1000", "--port", str(port)],
+         "--budget", budget, "--port", str(port)],
     )
     with pytest.raises(SystemExit) as exit_info:
         merchant.main()
@@ -102,6 +102,42 @@ def test_main_negative_port(monkeypatch, capsys, tmp_path):
     err = run_main(monkeypatch, capsys, tmp_path,
                    "csv", write_catalog(tmp_path), "--allow", "office", port=-1)
     assert "cannot listen on 127.0.0.1:-1" in err
+
+
+@pytest.mark.parametrize("budget, rupees", [
+    ("₹2,000", 2000), ("2,000", 2000), ("1,00,000", 100_000),
+])
+def test_main_accepts_rupee_formatted_budget(monkeypatch, capsys, tmp_path, budget, rupees):
+    seen = []
+
+    def stop(products, budget, *policy):
+        seen.append(budget)
+        raise ValueError("stopped before serving")
+
+    monkeypatch.setattr(merchant, "initialize", stop)
+    err = run_main(monkeypatch, capsys, tmp_path,
+                   "csv", write_catalog(tmp_path), "--allow", "office", budget=budget)
+    assert "stopped before serving" in err
+    assert seen == [rupees] and type(seen[0]) is int
+
+
+@pytest.mark.parametrize("budget", [
+    "2,00", "0,500", "1,2", "₹-500", "abc", "2000.50", "2,000.50", "₹2,000.00",
+])
+def test_main_refuses_malformed_or_fractional_budget(monkeypatch, capsys, tmp_path, budget):
+    def unreachable(*args):
+        raise AssertionError("a refused budget reached initialize")
+
+    monkeypatch.setattr(merchant, "initialize", unreachable)
+    err = run_main(monkeypatch, capsys, tmp_path,
+                   "csv", write_catalog(tmp_path), "--allow", "office", budget=budget)
+    assert f"--budget must be a whole amount in rupees such as 2000 or ₹2,000, got {budget!r}" in err
+
+
+def test_main_grouped_budget_keeps_the_upper_limit(monkeypatch, capsys, tmp_path):
+    err = run_main(monkeypatch, capsys, tmp_path,
+                   "csv", write_catalog(tmp_path), "--allow", "office", budget="1,00,00,00,001")
+    assert "budget must be between 1 and 1000000000 INR (got 1000000001)" in err
 
 
 def test_main_unknown_allowed_category(monkeypatch, capsys, tmp_path):
